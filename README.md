@@ -1,0 +1,126 @@
+# Production-Ready YouTube + Facebook + Instagram + TikTok Media Downloader (Next.js + FastAPI)
+
+This repository contains a deployable monorepo:
+
+- `frontend/`: Next.js app (deploy on Vercel)
+- `backend/`: FastAPI + `yt-dlp` + `ffmpeg` API (deploy on Render)
+
+You can:
+- Probe a YouTube, Facebook, Instagram, or TikTok URL
+- Choose output type: `mp3` or `mp4`
+- Select bitrate/quality
+- Create async jobs
+- Poll job status
+- Download generated output file
+
+## Important usage note
+
+Use this only for content you own or have permission to download. Respect platform terms and copyright law in your region.
+
+## Architecture
+
+- Browser calls frontend proxy routes:
+  - `POST /api/proxy/api/v1/probe`
+  - `POST /api/proxy/api/v1/jobs`
+  - `GET /api/proxy/api/v1/jobs/{id}`
+  - `GET /api/proxy/api/v1/jobs/{id}/download`
+- Frontend server forwards requests to backend using secret env vars:
+  - `BACKEND_API_BASE_URL`
+  - `BACKEND_API_KEY`
+- Backend:
+  - Validates supported YouTube/Facebook/Instagram/TikTok URLs
+  - Uses `yt-dlp` to extract/download
+  - Uses `ffmpeg` for MP3 extraction/merge
+  - Stores jobs in memory
+  - Cleans expired files via background cleanup loop
+
+## Local development
+
+### Quick local run (no env files)
+
+Use this first to verify code works:
+
+```bash
+# Terminal A
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+```bash
+# Terminal B
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend can run on `http://localhost:3000` or `http://localhost:3001`.
+By default frontend proxy forwards to `http://127.0.0.1:8000`.
+You can override with `BACKEND_API_BASE_URL` in `frontend/.env.local`.
+
+### 1) Backend
+
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell:
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Make sure `ffmpeg` is installed on your machine.
+
+### 2) Frontend
+
+```bash
+cd frontend
+copy .env.example .env.local
+npm install
+npm run dev
+```
+
+Frontend runs on `http://localhost:3000`, backend on `http://localhost:8000`.
+
+## Deploy to Render (Backend)
+
+Two options:
+
+1. Use `render.yaml` from the repo root (Blueprint deploy), or
+2. Create a web service manually:
+   - Root directory: `backend`
+   - Environment: Docker
+   - Dockerfile path: `./Dockerfile`
+
+Set environment variables:
+
+- `CORS_ORIGINS=https://your-vercel-app.vercel.app`
+- `API_KEY=<strong-random-secret>`
+- Optional tuning:
+  - `FILE_TTL_MINUTES=60`
+  - `MAX_CONCURRENT_JOBS=2`
+  - `CLEANUP_INTERVAL_SECONDS=300`
+
+## Deploy to Vercel (Frontend)
+
+- Import repo
+- Framework preset: Next.js
+- Root directory: `frontend`
+- Environment variables:
+  - `BACKEND_API_BASE_URL=https://your-render-service.onrender.com`
+  - `BACKEND_API_KEY=<same-value-as-render-API_KEY>`
+
+Then redeploy frontend after backend URL is set.
+
+## Production hardening recommendations
+
+Current implementation is deployable and reliable for small-to-medium traffic. For higher load, add:
+
+- Redis + worker queue (RQ/Celery) instead of in-memory jobs
+- S3/R2 object storage instead of local filesystem
+- Auth + per-user rate limits
+- Anti-abuse and URL/content validation policies
+- Persistent DB for job history

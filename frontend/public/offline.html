@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>fetchVid - Offline</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: radial-gradient(circle at 20% 20%, #e8fff8 0%, #f8f6f0 45%, #f2eee3 100%);
+        font-family: "Poppins", "Segoe UI", sans-serif;
+        color: #1f2b37;
+      }
+
+      .offline-card {
+        width: min(100%, 560px);
+        padding: 28px 24px;
+        border-radius: 20px;
+        border: 1px solid #d9d3bf;
+        background: rgba(255, 255, 255, 0.82);
+        box-shadow: 0 16px 36px rgba(17, 151, 134, 0.12);
+      }
+
+      h1 {
+        margin: 0 0 12px;
+        font-size: clamp(1.4rem, 2.7vw, 1.9rem);
+      }
+
+      p {
+        margin: 0;
+        line-height: 1.6;
+      }
+
+      .hint {
+        margin-top: 14px;
+        color: #425169;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="offline-card">
+      <h1>You are offline</h1>
+      <p>fetchVid is ready as a PWA, but this page needs an internet connection to process downloads.</p>
+      <p class="hint">Reconnect to the internet and refresh to continue.</p>
+    </main>
+  </body>
+</html>
