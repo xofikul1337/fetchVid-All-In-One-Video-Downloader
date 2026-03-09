@@ -14,6 +14,11 @@ const HOP_BY_HOP_HEADERS = new Set([
   "upgrade"
 ]);
 
+// Node fetch can transparently decompress upstream bodies. If we forward the
+// original encoding/length headers unchanged, the browser can reject the
+// proxied response with ERR_CONTENT_DECODING_FAILED.
+const STRIP_RESPONSE_HEADERS = new Set(["content-encoding", "content-length"]);
+
 function resolveBackendBaseUrl(): string {
   const configured = process.env.BACKEND_API_BASE_URL?.trim();
   if (configured) {
@@ -84,7 +89,8 @@ async function proxyRequest(request: NextRequest, pathParts: string[]): Promise<
 
   const responseHeaders = new Headers();
   upstreamResponse.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+    const normalizedKey = key.toLowerCase();
+    if (!HOP_BY_HOP_HEADERS.has(normalizedKey) && !STRIP_RESPONSE_HEADERS.has(normalizedKey)) {
       responseHeaders.set(key, value);
     }
   });
