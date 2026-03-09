@@ -108,7 +108,7 @@ async def health() -> dict[str, str]:
 @app.post("/api/v1/probe", response_model=ProbeResponse)
 async def probe(request: ProbeRequest) -> ProbeResponse:
     try:
-        data = await asyncio.to_thread(probe_media, str(request.url), request.platform)
+        data = await asyncio.to_thread(probe_media, str(request.url), request.platform, settings=settings)
         thumbnail = data.get("thumbnail")
         if isinstance(thumbnail, str) and thumbnail:
             data["thumbnail_proxy_url"] = f"/api/v1/thumbnail?url={quote(thumbnail, safe='')}"

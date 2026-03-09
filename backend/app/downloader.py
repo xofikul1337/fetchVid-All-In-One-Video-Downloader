@@ -106,7 +106,54 @@ def ensure_supported_url(url: str, expected_platform: PlatformKind = PlatformKin
     return detected_platform
 
 
-def probe_media(url: str, platform: PlatformKind = PlatformKind.auto) -> dict[str, object]:
+def _apply_platform_auth_opts(
+    ydl_opts: dict[str, object],
+    *,
+    platform: PlatformKind,
+    settings: Settings | None,
+) -> None:
+    if platform != PlatformKind.youtube or settings is None:
+        return
+
+    cookie_file = settings.get_youtube_cookie_file()
+    if cookie_file:
+        ydl_opts["cookiefile"] = cookie_file
+
+    extractor_args = settings.youtube_extractor_args_map
+    if extractor_args:
+        ydl_opts["extractor_args"] = {"youtube": extractor_args}
+
+
+def _render_download_error(error: Exception, *, platform: PlatformKind, settings: Settings) -> str:
+    message = str(error)
+    if platform != PlatformKind.youtube or "not a bot" not in message.lower():
+        return f"Download error: {message}"
+
+    has_youtube_auth = bool(
+        settings.youtube_cookie_file_path.strip()
+        or settings.youtube_cookies.strip()
+        or settings.youtube_cookies_b64.strip()
+        or settings.youtube_extractor_args.strip()
+    )
+    if has_youtube_auth:
+        return (
+            "Download error: YouTube rejected the configured authentication/session. "
+            f"Refresh your cookies or PO token. Original error: {message}"
+        )
+
+    return (
+        "Download error: YouTube blocked this server as a bot session. "
+        "Set YOUTUBE_COOKIES or YOUTUBE_COOKIES_B64 in Render, and optionally "
+        f"YOUTUBE_EXTRACTOR_ARGS. Original error: {message}"
+    )
+
+
+def probe_media(
+    url: str,
+    platform: PlatformKind = PlatformKind.auto,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, object]:
     detected_platform = ensure_supported_url(url, platform)
 
     ydl_opts = {
@@ -115,6 +162,7 @@ def probe_media(url: str, platform: PlatformKind = PlatformKind.auto) -> dict[st
         "noplaylist": True,
         "no_warnings": True,
     }
+    _apply_platform_auth_opts(ydl_opts, platform=detected_platform, settings=settings)
     info: dict[str, object] = {}
     try:
         extraction = _extract_info_with_fallback(url=url, platform=detected_platform, ydl_opts=ydl_opts)
@@ -555,6 +603,7 @@ def _download_sync(*, job: DownloadJob, store: JobStore, settings: Settings) -> 
         "fragment_retries": 10,
         "socket_timeout": 30,
     }
+    _apply_platform_auth_opts(opts, platform=job.platform, settings=settings)
 
     if job.kind == MediaKind.mp3:
         bitrate = job.audio_bitrate or 192
@@ -583,7 +632,7 @@ def _download_sync(*, job: DownloadJob, store: JobStore, settings: Settings) -> 
             logger.warning("Download attempt failed for %s via %s: %s", job.id, candidate, exc)
 
     if download_error is not None:
-        store.mark_failed(job.id, f"Download error: {download_error}")
+        store.mark_failed(job.id, _render_download_error(download_error, platform=job.platform, settings=settings))
         return
 
     media_files = [f for f in job_dir.glob("*") if f.is_file()]

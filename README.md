@@ -99,6 +99,10 @@ Set environment variables:
 
 - `CORS_ORIGINS=https://your-vercel-app.vercel.app`
 - `API_KEY=<strong-random-secret>`
+- Optional YouTube auth:
+  - `YOUTUBE_COOKIES=<raw Netscape cookies.txt content>`
+  - or `YOUTUBE_COOKIES_B64=<base64-encoded cookies.txt content>`
+  - `YOUTUBE_EXTRACTOR_ARGS=player-client=default,mweb;po_token=mweb.gvs+...,mweb.player+...`
 - Optional tuning:
   - `FILE_TTL_MINUTES=60`
   - `MAX_CONCURRENT_JOBS=2`
@@ -114,6 +118,18 @@ Set environment variables:
   - `BACKEND_API_KEY=<same-value-as-render-API_KEY>`
 
 Then redeploy frontend after backend URL is set.
+
+## YouTube anti-bot on Render
+
+YouTube can block public datacenter IPs with `Sign in to confirm you're not a bot`.
+
+This repo now supports server-side YouTube auth via backend env vars:
+
+- `YOUTUBE_COOKIES`
+- `YOUTUBE_COOKIES_B64`
+- `YOUTUBE_EXTRACTOR_ARGS`
+
+If a public Render instance starts failing on YouTube only, add cookies first. If needed, add extractor args / PO token based on the current `yt-dlp` YouTube extractor docs.
 
 ## Production hardening recommendations
 
