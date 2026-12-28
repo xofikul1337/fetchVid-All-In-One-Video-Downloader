@@ -36,29 +36,23 @@ Use this only for content you own or have permission to download. Respect platfo
 
 ## Local development
 
-### Quick local run (no env files)
+### Quick local run
 
-Use this first to verify code works:
+On Windows PowerShell, run this from the repository root:
 
-```bash
-# Terminal A
-cd backend
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-local.ps1
 ```
 
-```bash
-# Terminal B
-cd frontend
-npm install
-npm run dev
-```
+The script creates or repairs the backend virtual environment with Python 3.11-3.13, installs Python and Node dependencies when needed, builds the frontend if needed, and starts both services. If Python 3.14 is your default Python, install Python 3.12 as well; the backend script will prefer the compatible runtime.
 
-Frontend can run on `http://localhost:3000` or `http://localhost:3001`.
-By default frontend proxy forwards to `http://127.0.0.1:8000`.
-You can override with `BACKEND_API_BASE_URL` in `frontend/.env.local`.
+- Frontend: `http://localhost:3000`
+- Backend health: `http://localhost:8000/health`
+- Logs: `logs/`
+
+Make sure `ffmpeg` is installed on your machine if you want MP3 extraction or video merging to work. On Windows, `winget install -e --id Gyan.FFmpeg` is a quick option; the backend start script also checks the standard Winget install folder.
+
+### Manual local run
 
 ### 1) Backend
 
@@ -72,8 +66,6 @@ copy .env.example .env
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Make sure `ffmpeg` is installed on your machine.
-
 ### 2) Frontend
 
 ```bash
@@ -84,6 +76,31 @@ npm run dev
 ```
 
 Frontend runs on `http://localhost:3000`, backend on `http://localhost:8000`.
+
+## Windows auto start
+
+If you want the local server to start automatically when you sign in to Windows:
+
+```powershell
+cd c:\Users\USER\Desktop\Youtube
+powershell -ExecutionPolicy Bypass -File .\scripts\register-local-startup.ps1
+```
+
+This creates two Task Scheduler tasks:
+
+- `fetchVid Backend`
+- `fetchVid Frontend`
+
+After that, when you log in to Windows, backend starts on port `8000` and frontend starts on port `3000`.
+
+If you want tasks to start at machine boot instead of user logon, run:
+
+```powershell
+cd c:\Users\USER\Desktop\Youtube
+powershell -ExecutionPolicy Bypass -File .\scripts\register-local-startup.ps1 -AtStartup
+```
+
+The startup-trigger version runs the tasks as `SYSTEM`, so it can start before Windows sign-in. You may be asked for admin permission.
 
 ## Deploy to Render (Backend)
 

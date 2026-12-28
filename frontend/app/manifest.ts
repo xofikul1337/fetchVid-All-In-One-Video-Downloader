@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "fetchVid",
     short_name: "fetchVid",
-    description: "Multi-platform downloader for YouTube, Facebook, Instagram, and TikTok.",
+    description: "Multi-platform downloader for YouTube, Facebook, Instagram, TikTok, and Pinterest.",
     start_url: "/",
     display: "standalone",
     orientation: "portrait",

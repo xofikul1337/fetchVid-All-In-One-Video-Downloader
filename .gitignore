@@ -29,3 +29,8 @@ Thumbs.db
 backend/tmp/
 backend/.env
 frontend/.env.local
+
+## Local data
+backend/data/
+*.tsbuildinfo
+logs/

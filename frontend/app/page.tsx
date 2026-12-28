@@ -12,11 +12,11 @@ import {
   useState
 } from "react";
 
-import { apiRequest, buildFileUrl } from "@/lib/api";
+import { apiRequest, buildFileUrl, getApiBase, getFrontendBase } from "@/lib/api";
 
-type Platform = "auto" | "youtube" | "facebook" | "instagram" | "tiktok";
+type Platform = "auto" | "youtube" | "facebook" | "instagram" | "tiktok" | "pinterest";
 type UiLanguage = "en" | "bn";
-type InfoPanelType = "privacy" | "developer" | null;
+type InfoPanelType = "privacy" | "developer" | "scanner" | null;
 
 type ProbeResponse = {
   platform_detected: Platform;
@@ -42,10 +42,27 @@ type JobResponse = {
   updated_at: string;
 };
 
+type ScannerScan = {
+  id: string;
+  value: string;
+  created_at: string;
+};
+
+type ScannerBoxResponse = {
+  name: string;
+  combined_value: string;
+  created_at: string;
+  updated_at: string;
+  scans: ScannerScan[];
+};
+
 type BulkJobStatus = "pending" | "running" | "completed" | "failed";
+type BulkJobTitleStatus = "loading" | "ready" | "missing";
 
 type BulkJobItem = {
   url: string;
+  title: string | null;
+  titleStatus: BulkJobTitleStatus;
   status: BulkJobStatus;
   progress: number;
   message: string;
@@ -60,6 +77,17 @@ type FeatureCard = {
   description: string;
 };
 
+type ApiDocItem = {
+  method: string;
+  path: string;
+  summary: string;
+  requestBody?: string;
+  successBody: string;
+  fetchExample: string;
+  curlExample: string;
+  notes?: string[];
+};
+
 type HowStep = {
   title: string;
   description: string;
@@ -71,11 +99,29 @@ type CopyPack = {
   moreOptions: string;
   privacyPolicy: string;
   developerInfo: string;
+  onlineScanner: string;
   close: string;
   privacyTitle: string;
   privacyParagraphs: string[];
   developerTitle: string;
   developerParagraphs: string[];
+  scannerTitle: string;
+  scannerIntro: string;
+  scannerNameLabel: string;
+  scannerNamePlaceholder: string;
+  scannerUseName: string;
+  scannerNameHint: string;
+  scannerPhoneLink: string;
+  scannerOpenPhone: string;
+  scannerCopyLink: string;
+  scannerLinkCopied: string;
+  scannerLinkHint: string;
+  scannerLocalhostWarning: string;
+  scannerLatest: string;
+  scannerEmpty: string;
+  scannerCopyUrls: string;
+  scannerUrlsCopied: string;
+  scannerClearUrls: string;
   heroDescription: string;
   videoUrlLabel: string;
   enterUrlPlaceholder: string;
@@ -122,6 +168,9 @@ type CopyPack = {
   runningQueue: string;
   queueEmpty: string;
   queueStatus: string;
+  queueTitle: string;
+  queueTitleLoading: string;
+  queueTitleUnknown: string;
   queueLink: string;
   queueProgress: string;
   queueInvalidWarning: string;
@@ -137,6 +186,7 @@ type CopyPack = {
 const AUDIO_BITRATES = [128, 192, 256, 320];
 const VIDEO_HEIGHTS = [360, 720, 1080];
 const LANG_COOKIE = "fetchvid_lang";
+const SCANNER_NAME_KEY = "fetchvid_scanner_name";
 
 function extractCandidateLinks(raw: string): string[] {
   return raw
@@ -151,13 +201,60 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
+async function copyText(value: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch {
+      // Fall back to execCommand for insecure LAN/http contexts.
+    }
+  }
+
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "true");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+
+  let success = false;
+  try {
+    success = document.execCommand("copy");
+  } catch {
+    success = false;
+  } finally {
+    textarea.remove();
+  }
+
+  return success;
+}
+
+function normalizeScannerName(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 40);
+}
+
 const COPY: Record<UiLanguage, CopyPack> = {
   en: {
     brandTagline: "Smart downloads across social platforms.",
     language: "Language",
     moreOptions: "More options",
     privacyPolicy: "Privacy Policy",
-    developerInfo: "Developer Info",
+    developerInfo: "Developer API",
+    onlineScanner: "Online Scanner",
     close: "Close",
     privacyTitle: "Privacy Policy",
     privacyParagraphs: [
@@ -165,15 +262,33 @@ const COPY: Record<UiLanguage, CopyPack> = {
       "Downloaded files are stored temporarily and cleaned automatically after expiration. We do not sell or share personal usage data.",
       "Language preference is saved in a browser cookie so your selected UI language remains after refresh."
     ],
-    developerTitle: "Developer Info",
+    developerTitle: "Developer API",
     developerParagraphs: [
-      "Product: fetchVid",
-      "Maintainer: fetchVid Core Team",
-      "Support Email: support@fetchvid.app",
-      "Region: Dhaka, Bangladesh"
+      "Use the local backend endpoints below to probe URLs, create jobs, poll status, and download files.",
+      "All examples are ready for the default local setup: frontend on port 3000 and backend on port 8000.",
+      "Base URL updates automatically to match the current hostname."
     ],
+    scannerTitle: "Online Scanner",
+    scannerIntro:
+      "Open the phone link below, allow camera access on your phone, and scan QR codes. The latest scanned URL will appear on this desktop instantly.",
+    scannerNameLabel: "ENTER URL NAME",
+    scannerNamePlaceholder: "Enter url name",
+    scannerUseName: "Use Name",
+    scannerNameHint: "This name becomes your permanent scanner link. Example: shofiul",
+    scannerPhoneLink: "PHONE LINK",
+    scannerOpenPhone: "Open Scanner",
+    scannerCopyLink: "Copy Link",
+    scannerLinkCopied: "Phone link copied.",
+    scannerLinkHint: "Use this page on your phone to scan QR codes and stream the result back to this desktop.",
+    scannerLocalhostWarning:
+      "This page is currently opened on localhost. For phone access, open fetchVid from your PC IP instead of localhost.",
+    scannerLatest: "Latest scanned URL",
+    scannerEmpty: "No scan received yet.",
+    scannerCopyUrls: "Copy URLs",
+    scannerUrlsCopied: "Scanned URLs copied.",
+    scannerClearUrls: "Clear URLs",
     heroDescription:
-      "Download videos from YouTube, Facebook, Instagram, or TikTok. Pick MP3/MP4 quality, start a job, and auto-download when the queue is done.",
+      "Download videos from YouTube, Facebook, Instagram, TikTok, or Pinterest. Pick MP3/MP4 quality, start a job, and auto-download when the queue is done.",
     videoUrlLabel: "VIDEO URL",
     enterUrlPlaceholder: "Enter video URL",
     paste: "Paste",
@@ -198,7 +313,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
     unknown: "Unknown",
     articleTitle: "Best Multi-Platform Video Downloader",
     articleIntro:
-      "fetchVid is built for fast and simple media downloads from YouTube, Facebook, Instagram, and TikTok. The interface is designed to be clear for first-time users and efficient for daily use.",
+      "fetchVid is built for fast and simple media downloads from YouTube, Facebook, Instagram, TikTok, and Pinterest. The interface is designed to be clear for first-time users and efficient for daily use.",
     articleParagraphOne:
       "With fetchVid, you can download MP4 video or convert to MP3 audio in just a few clicks. Paste your link, select output quality, and let the downloader handle the queue. Live progress and thumbnail preview make the full process transparent.",
     articleParagraphTwo:
@@ -214,7 +329,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
         code: "SMART",
         title: "Auto Platform Detection",
         description:
-          "Paste a link and fetchVid detects YouTube, Facebook, Instagram, or TikTok automatically."
+          "Paste a link and fetchVid detects YouTube, Facebook, Instagram, TikTok, or Pinterest automatically."
       },
       {
         code: "HD",
@@ -247,7 +362,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
     footerTagline: "Fast. Clean. Human-friendly video downloads.",
     footerPolicy: "Use fetchVid only for content you own or are allowed to download.",
     footerBuilt: "fetchVid. Built for creators.",
-    invalidUrlError: "Please provide a valid YouTube, Facebook, Instagram, or TikTok URL.",
+    invalidUrlError: "Please provide a valid YouTube, Facebook, Instagram, TikTok, or Pinterest URL.",
     clipboardUnavailable: "Clipboard paste is not available in this browser.",
     clipboardEmpty: "Clipboard is empty.",
     clipboardPermissionError: "Could not read clipboard. Allow clipboard permission and try again.",
@@ -260,6 +375,9 @@ const COPY: Record<UiLanguage, CopyPack> = {
     runningQueue: "Queue Running...",
     queueEmpty: "No links added yet.",
     queueStatus: "Status",
+    queueTitle: "Title",
+    queueTitleLoading: "Loading title...",
+    queueTitleUnknown: "Unknown title",
     queueLink: "Link",
     queueProgress: "Progress",
     queueInvalidWarning: "Some links were skipped because they are not supported.",
@@ -276,7 +394,8 @@ const COPY: Record<UiLanguage, CopyPack> = {
     language: "ভাষা",
     moreOptions: "আরও অপশন",
     privacyPolicy: "প্রাইভেসি পলিসি",
-    developerInfo: "ডেভেলপার তথ্য",
+    developerInfo: "Developer API",
+    onlineScanner: "অনলাইন স্ক্যানার",
     close: "বন্ধ করুন",
     privacyTitle: "প্রাইভেসি পলিসি",
     privacyParagraphs: [
@@ -284,15 +403,33 @@ const COPY: Record<UiLanguage, CopyPack> = {
       "ডাউনলোড ফাইল অস্থায়ীভাবে সংরক্ষণ করা হয় এবং মেয়াদ শেষ হলে স্বয়ংক্রিয়ভাবে মুছে ফেলা হয়। ব্যক্তিগত ব্যবহার ডেটা বিক্রি বা শেয়ার করা হয় না।",
       "আপনার UI ভাষা মনে রাখতে browser cookie-তে language preference সংরক্ষণ করা হয়।"
     ],
-    developerTitle: "ডেভেলপার তথ্য",
+    developerTitle: "Developer API",
     developerParagraphs: [
-      "পণ্যের নাম: fetchVid",
-      "রক্ষণাবেক্ষণ: fetchVid Core Team",
-      "সাপোর্ট ইমেইল: support@fetchvid.app",
-      "অবস্থান: ঢাকা, বাংলাদেশ"
+      "নিচের local backend endpoints use করে URL probe, job create, status poll এবং file download করতে পারবেন।",
+      "সব example default local setup-এর জন্য তৈরি: frontend port 3000 এবং backend port 8000।",
+      "Base URL current hostname অনুযায়ী নিজে থেকেই update হয়।"
     ],
+    scannerTitle: "অনলাইন স্ক্যানার",
+    scannerIntro:
+      "নিচের phone link মোবাইলে খুলুন, camera permission দিন, তারপর QR code scan করুন। scan হওয়া URL সাথে সাথে এই desktop page-এ দেখাবে।",
+    scannerNameLabel: "URL NAME",
+    scannerNamePlaceholder: "url name দিন",
+    scannerUseName: "নাম ব্যবহার করুন",
+    scannerNameHint: "এই নামটাই permanent scanner link হবে। যেমন: shofiul",
+    scannerPhoneLink: "PHONE LINK",
+    scannerOpenPhone: "স্ক্যানার খুলুন",
+    scannerCopyLink: "লিংক কপি",
+    scannerLinkCopied: "Phone link কপি হয়েছে।",
+    scannerLinkHint: "এই page মোবাইলে খুলে QR code scan করলে result desktop-এ sync হবে।",
+    scannerLocalhostWarning:
+      "এখন page localhost-এ খোলা আছে। ফোন থেকে use করতে চাইলে localhost-এর বদলে PC IP দিয়ে fetchVid খুলুন।",
+    scannerLatest: "সর্বশেষ scan করা URL",
+    scannerEmpty: "এখনও কোনো scan আসেনি।",
+    scannerCopyUrls: "URL কপি",
+    scannerUrlsCopied: "Scan করা URL কপি হয়েছে।",
+    scannerClearUrls: "URL মুছুন",
     heroDescription:
-      "YouTube, Facebook, Instagram এবং TikTok থেকে ভিডিও ডাউনলোড করুন। MP3/MP4 কোয়ালিটি বেছে জব শুরু করুন, জব শেষ হলে ফাইল অটো ডাউনলোড হবে।",
+      "YouTube, Facebook, Instagram, TikTok এবং Pinterest থেকে ভিডিও ডাউনলোড করুন। MP3/MP4 কোয়ালিটি বেছে জব শুরু করুন, জব শেষ হলে ফাইল অটো ডাউনলোড হবে।",
     videoUrlLabel: "ভিডিও URL",
     enterUrlPlaceholder: "ভিডিও লিংক দিন",
     paste: "পেস্ট",
@@ -317,7 +454,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
     unknown: "অজানা",
     articleTitle: "সেরা মাল্টি-প্ল্যাটফর্ম ভিডিও ডাউনলোডার",
     articleIntro:
-      "fetchVid দ্রুত এবং সহজভাবে YouTube, Facebook, Instagram ও TikTok থেকে মিডিয়া ডাউনলোডের জন্য তৈরি। নতুন ব্যবহারকারী থেকে নিয়মিত ব্যবহারকারী সবার জন্য ইন্টারফেসটি সহজ রাখা হয়েছে।",
+      "fetchVid দ্রুত এবং সহজভাবে YouTube, Facebook, Instagram, TikTok ও Pinterest থেকে মিডিয়া ডাউনলোডের জন্য তৈরি। নতুন ব্যবহারকারী থেকে নিয়মিত ব্যবহারকারী সবার জন্য ইন্টারফেসটি সহজ রাখা হয়েছে।",
     articleParagraphOne:
       "fetchVid দিয়ে কয়েক ক্লিকেই MP4 ভিডিও ডাউনলোড বা MP3 অডিও বের করতে পারবেন। লিংক পেস্ট করুন, কোয়ালিটি বেছে নিন, তারপর বাকি কাজ কিউ সিস্টেম করে দেবে। live progress এবং thumbnail preview থাকায় পুরো প্রক্রিয়া পরিষ্কার বোঝা যায়।",
     articleParagraphTwo:
@@ -333,7 +470,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
         code: "SMART",
         title: "অটো প্ল্যাটফর্ম ডিটেকশন",
         description:
-          "লিংক পেস্ট করলেই fetchVid নিজে থেকেই YouTube, Facebook, Instagram বা TikTok চিনে নেয়।"
+          "লিংক পেস্ট করলেই fetchVid নিজে থেকেই YouTube, Facebook, Instagram, TikTok বা Pinterest চিনে নেয়।"
       },
       {
         code: "HD",
@@ -366,7 +503,7 @@ const COPY: Record<UiLanguage, CopyPack> = {
     footerTagline: "দ্রুত। পরিষ্কার। ব্যবহারবান্ধব ভিডিও ডাউনলোড।",
     footerPolicy: "শুধুমাত্র আপনার নিজের বা অনুমতিপ্রাপ্ত কনটেন্ট ডাউনলোড করুন।",
     footerBuilt: "fetchVid. ক্রিয়েটরদের জন্য তৈরি।",
-    invalidUrlError: "একটি valid YouTube, Facebook, Instagram বা TikTok URL দিন।",
+    invalidUrlError: "একটি valid YouTube, Facebook, Instagram, TikTok বা Pinterest URL দিন।",
     clipboardUnavailable: "এই ব্রাউজারে clipboard paste সাপোর্টেড না।",
     clipboardEmpty: "Clipboard খালি আছে।",
     clipboardPermissionError: "Clipboard পড়া যায়নি। permission allow করে আবার চেষ্টা করুন।",
@@ -379,6 +516,9 @@ const COPY: Record<UiLanguage, CopyPack> = {
     runningQueue: "কিউ চলছে...",
     queueEmpty: "এখনও কোনো লিংক যোগ করা হয়নি।",
     queueStatus: "স্ট্যাটাস",
+    queueTitle: "টাইটেল",
+    queueTitleLoading: "টাইটেল লোড হচ্ছে...",
+    queueTitleUnknown: "অজানা টাইটেল",
     queueLink: "লিংক",
     queueProgress: "প্রগ্রেস",
     queueInvalidWarning: "কিছু লিংক সাপোর্টেড না হওয়ায় বাদ দেওয়া হয়েছে।",
@@ -405,6 +545,9 @@ function detectPlatformFromUrl(value: string): Platform | null {
   }
   if (lower.includes("tiktok.com/")) {
     return "tiktok";
+  }
+  if (/pinterest\.[a-z.]+\//.test(lower) || lower.includes("pin.it/")) {
+    return "pinterest";
   }
   return null;
 }
@@ -459,6 +602,8 @@ function platformLabel(platform: Platform, lang: UiLanguage): string {
         return "ইনস্টাগ্রাম";
       case "tiktok":
         return "টিকটক";
+      case "pinterest":
+        return "পিন্টারেস্ট";
       default:
         return COPY.bn.autoDetect;
     }
@@ -473,15 +618,253 @@ function platformLabel(platform: Platform, lang: UiLanguage): string {
       return "Instagram";
     case "tiktok":
       return "TikTok";
+    case "pinterest":
+      return "Pinterest";
     default:
       return COPY.en.autoDetect;
   }
 }
 
+function getDeveloperApiBase(): string {
+  if (typeof window === "undefined") {
+    return "http://127.0.0.1:8000";
+  }
+
+  const host = window.location.hostname || "127.0.0.1";
+  return `http://${host}:8000`;
+}
+
+function buildApiDocs(lang: UiLanguage, apiBase: string): ApiDocItem[] {
+  const probeRequest = `{
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "platform": "auto"
+}`;
+
+  const probeResponse = `{
+  "platform_detected": "youtube",
+  "title": "Example title",
+  "duration_seconds": 213,
+  "thumbnail": "https://i.ytimg.com/vi/.../maxresdefault.jpg",
+  "thumbnail_proxy_url": "/api/v1/thumbnail?url=...",
+  "audio_bitrates": [128, 192, 256, 320],
+  "video_qualities": [360, 720, 1080]
+}`;
+
+  const mp3JobRequest = `{
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "platform": "auto",
+  "kind": "mp3",
+  "audio_bitrate": 192
+}`;
+
+  const videoJobRequest = `{
+  "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "platform": "auto",
+  "kind": "video",
+  "video_height": 1080
+}`;
+
+  const jobResponse = `{
+  "id": "ab12cd34ef56",
+  "platform": "youtube",
+  "kind": "mp3",
+  "status": "queued",
+  "progress": 0,
+  "message": "Queued",
+  "error": null,
+  "file_name": null,
+  "download_url": null,
+  "created_at": "2026-03-14T09:12:00Z",
+  "updated_at": "2026-03-14T09:12:00Z"
+}`;
+
+  const completedJobResponse = `{
+  "id": "ab12cd34ef56",
+  "platform": "youtube",
+  "kind": "mp3",
+  "status": "completed",
+  "progress": 100,
+  "message": "Ready for download",
+  "error": null,
+  "file_name": "example.mp3",
+  "download_url": "/api/v1/jobs/ab12cd34ef56/download",
+  "created_at": "2026-03-14T09:12:00Z",
+  "updated_at": "2026-03-14T09:12:25Z"
+}`;
+
+  if (lang === "bn") {
+    return [
+      {
+        method: "GET",
+        path: "/health",
+        summary: "Backend live আছে কিনা check করার সবচেয়ে সহজ endpoint।",
+        successBody: `{
+  "status": "ok"
+}`,
+        fetchExample: `fetch("${apiBase}/health")
+  .then((response) => response.json())
+  .then((data) => console.log(data));`,
+        curlExample: `curl "${apiBase}/health"`
+      },
+      {
+        method: "POST",
+        path: "/api/v1/probe",
+        summary: "Video URL probe করে title, duration, thumbnail আর available quality ফেরত দেয়।",
+        requestBody: probeRequest,
+        successBody: probeResponse,
+        fetchExample: `fetch("${apiBase}/api/v1/probe", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(${probeRequest})
+})
+  .then((response) => response.json())
+  .then((data) => console.log(data));`,
+        curlExample: `curl -X POST "${apiBase}/api/v1/probe" ^
+  -H "Content-Type: application/json" ^
+  -d "${probeRequest.replace(/\n/g, "").replace(/"/g, '\\"')}"`,
+        notes: [
+          `"platform" এ "auto", "youtube", "facebook", "instagram", "tiktok", "pinterest" দেওয়া যায়।`,
+          `Thumbnail দরকার হলে "thumbnail_proxy_url" use করুন।`
+        ]
+      },
+      {
+        method: "POST",
+        path: "/api/v1/jobs",
+        summary: "Download job create করে। MP3 বা MP4 দুই ভাবেই request করা যায়।",
+        requestBody: `${mp3JobRequest}
+
+// অথবা video request
+${videoJobRequest}`,
+        successBody: jobResponse,
+        fetchExample: `fetch("${apiBase}/api/v1/jobs", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(${mp3JobRequest})
+})
+  .then((response) => response.json())
+  .then((job) => console.log(job.id));`,
+        curlExample: `curl -X POST "${apiBase}/api/v1/jobs" ^
+  -H "Content-Type: application/json" ^
+  -d "${mp3JobRequest.replace(/\n/g, "").replace(/"/g, '\\"')}"`,
+        notes: [
+          '"kind": "mp3" হলে `audio_bitrate` দিন।',
+          '"kind": "video" হলে `video_height` দিন।'
+        ]
+      },
+      {
+        method: "GET",
+        path: "/api/v1/jobs/{job_id}",
+        summary: "Job status poll করে progress, message, completed হলে download URL ফেরত দেয়।",
+        successBody: completedJobResponse,
+        fetchExample: `const jobId = "ab12cd34ef56";
+
+fetch("${apiBase}/api/v1/jobs/" + jobId)
+  .then((response) => response.json())
+  .then((job) => console.log(job.status, job.progress, job.download_url));`,
+        curlExample: `curl "${apiBase}/api/v1/jobs/ab12cd34ef56"`,
+        notes: [`Status values: "queued", "running", "completed", "failed"`]
+      },
+      {
+        method: "GET",
+        path: "/api/v1/jobs/{job_id}/download",
+        summary: "Completed file direct download করে। Browser-এ direct open বা `window.location` দিয়েও call করা যায়।",
+        successBody: `Binary file response`,
+        fetchExample: `const jobId = "ab12cd34ef56";
+window.location.href = "${apiBase}/api/v1/jobs/" + jobId + "/download";`,
+        curlExample: `curl -L "${apiBase}/api/v1/jobs/ab12cd34ef56/download" -o output.mp3`,
+        notes: [`Job completed না হলে 409 বা 410 response আসতে পারে।`]
+      }
+    ];
+  }
+
+  return [
+    {
+      method: "GET",
+      path: "/health",
+      summary: "Use this to verify that the backend is online before sending download requests.",
+      successBody: `{
+  "status": "ok"
+}`,
+      fetchExample: `fetch("${apiBase}/health")
+  .then((response) => response.json())
+  .then((data) => console.log(data));`,
+      curlExample: `curl "${apiBase}/health"`
+    },
+    {
+      method: "POST",
+      path: "/api/v1/probe",
+      summary: "Probe a media URL and get title, duration, thumbnail, and available quality options.",
+      requestBody: probeRequest,
+      successBody: probeResponse,
+      fetchExample: `fetch("${apiBase}/api/v1/probe", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(${probeRequest})
+})
+  .then((response) => response.json())
+  .then((data) => console.log(data));`,
+      curlExample: `curl -X POST "${apiBase}/api/v1/probe" ^
+  -H "Content-Type: application/json" ^
+  -d "${probeRequest.replace(/\n/g, "").replace(/"/g, '\\"')}"`,
+      notes: [
+        `Valid platform values: "auto", "youtube", "facebook", "instagram", "tiktok", "pinterest".`,
+        `Use "thumbnail_proxy_url" if you want a browser-safe thumbnail URL.`
+      ]
+    },
+    {
+      method: "POST",
+      path: "/api/v1/jobs",
+      summary: "Create a new download job for MP3 or MP4 output.",
+      requestBody: `${mp3JobRequest}
+
+// or a video job
+${videoJobRequest}`,
+      successBody: jobResponse,
+      fetchExample: `fetch("${apiBase}/api/v1/jobs", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(${mp3JobRequest})
+})
+  .then((response) => response.json())
+  .then((job) => console.log(job.id));`,
+      curlExample: `curl -X POST "${apiBase}/api/v1/jobs" ^
+  -H "Content-Type: application/json" ^
+  -d "${mp3JobRequest.replace(/\n/g, "").replace(/"/g, '\\"')}"`,
+      notes: [
+        `For MP3 jobs send "kind": "mp3" with "audio_bitrate".`,
+        `For MP4 jobs send "kind": "video" with "video_height".`
+      ]
+    },
+    {
+      method: "GET",
+      path: "/api/v1/jobs/{job_id}",
+      summary: "Poll a job until it becomes completed or failed.",
+      successBody: completedJobResponse,
+      fetchExample: `const jobId = "ab12cd34ef56";
+
+fetch("${apiBase}/api/v1/jobs/" + jobId)
+  .then((response) => response.json())
+  .then((job) => console.log(job.status, job.progress, job.download_url));`,
+      curlExample: `curl "${apiBase}/api/v1/jobs/ab12cd34ef56"`,
+      notes: [`Status values: "queued", "running", "completed", "failed".`]
+    },
+    {
+      method: "GET",
+      path: "/api/v1/jobs/{job_id}/download",
+      summary: "Download the finished file directly once the job is completed.",
+      successBody: `Binary file response`,
+      fetchExample: `const jobId = "ab12cd34ef56";
+window.location.href = "${apiBase}/api/v1/jobs/" + jobId + "/download";`,
+      curlExample: `curl -L "${apiBase}/api/v1/jobs/ab12cd34ef56/download" -o output.mp3`,
+      notes: [`If the file is not ready yet, the backend can return 409 or 410.`]
+    }
+  ];
+}
+
 export default function Home() {
   const [url, setUrl] = useState("");
   const [platform, setPlatform] = useState<Platform>("auto");
-  const [kind, setKind] = useState<"mp3" | "video">("mp3");
+  const [kind, setKind] = useState<"mp3" | "video">("video");
   const [audioBitrate, setAudioBitrate] = useState(192);
   const [videoHeight, setVideoHeight] = useState(1080);
   const [preview, setPreview] = useState<ProbeResponse | null>(null);
@@ -501,11 +884,38 @@ export default function Home() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [activeInfoPanel, setActiveInfoPanel] = useState<InfoPanelType>(null);
   const [isLangAnimating, setIsLangAnimating] = useState(false);
+  const [scannerNameInput, setScannerNameInput] = useState("");
+  const [activeScannerName, setActiveScannerName] = useState("");
+  const [scannerBox, setScannerBox] = useState<ScannerBoxResponse | null>(null);
+  const [scannerError, setScannerError] = useState<string | null>(null);
+  const [isScannerLinkCopied, setIsScannerLinkCopied] = useState(false);
+  const [isScannerUrlsCopied, setIsScannerUrlsCopied] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const bulkJobRefs = useRef<Array<HTMLElement | null>>([]);
   const langApplyTimerRef = useRef<number | null>(null);
   const langDoneTimerRef = useRef<number | null>(null);
+  const scannerCopyTimerRef = useRef<number | null>(null);
 
   const copy = COPY[lang];
+  const developerApiBase = useMemo(() => getDeveloperApiBase(), []);
+  const developerApiDocs = useMemo(() => buildApiDocs(lang, developerApiBase), [developerApiBase, lang]);
+  const developerFlow = useMemo(
+    () =>
+      lang === "bn"
+        ? [
+            "প্রথমে /health call করে backend live আছে কিনা check করুন।",
+            "তারপর /api/v1/probe call করে title, thumbnail, quality options নিন।",
+            "এরপর /api/v1/jobs দিয়ে job create করুন এবং returned id save করুন।",
+            "Finally /api/v1/jobs/{job_id} poll করুন, completed হলে /download URL call করুন।"
+          ]
+        : [
+            "Call /health first to verify that the backend is online.",
+            "Use /api/v1/probe to fetch title, thumbnail, and quality options.",
+            "Create a download job with /api/v1/jobs and save the returned id.",
+            "Poll /api/v1/jobs/{job_id} until completed, then open the /download URL."
+          ],
+    [lang]
+  );
 
   function getBulkStatusLabel(status: BulkJobStatus): string {
     if (status === "running") {
@@ -518,6 +928,17 @@ export default function Home() {
       return copy.bulkStatusFailed;
     }
     return copy.bulkStatusPending;
+  }
+
+  function titleFromFileName(fileName: string | null | undefined): string | null {
+    if (!fileName) {
+      return null;
+    }
+    const trimmed = fileName.trim();
+    if (!trimmed) {
+      return null;
+    }
+    return trimmed.replace(/\.[^.]+$/, "");
   }
 
   const downloadHref = useMemo(() => {
@@ -555,7 +976,7 @@ export default function Home() {
     return "auto";
   }, [platform, preview, url]);
 
-  const uiVibePlatform = useMemo<"neutral" | "youtube" | "facebook" | "instagram" | "tiktok">(() => {
+  const uiVibePlatform = useMemo<"neutral" | "youtube" | "facebook" | "instagram" | "tiktok" | "pinterest">(() => {
     const trimmed = url.trim();
     if (!trimmed || !isLikelySupportedUrl(trimmed)) {
       return "neutral";
@@ -602,6 +1023,25 @@ export default function Home() {
     [ringProgress]
   );
 
+  const scannerPhoneUrl = useMemo(() => {
+    if (!activeScannerName) {
+      return "";
+    }
+    return `${getFrontendBase()}/scanner?name=${encodeURIComponent(activeScannerName)}`;
+  }, [activeScannerName]);
+
+  const scannerLinkReachable = useMemo(() => {
+    if (!scannerPhoneUrl) {
+      return false;
+    }
+    try {
+      const parsed = new URL(scannerPhoneUrl);
+      return parsed.hostname !== "localhost" && parsed.hostname !== "127.0.0.1";
+    } catch {
+      return false;
+    }
+  }, [scannerPhoneUrl]);
+
   const triggerDirectDownload = useCallback((fileUrl: string, fileName: string) => {
     const autoLink = document.createElement("a");
     autoLink.href = fileUrl;
@@ -612,13 +1052,121 @@ export default function Home() {
     autoLink.remove();
   }, []);
 
-  const infoTitle = activeInfoPanel === "developer" ? copy.developerTitle : copy.privacyTitle;
-  const infoParagraphs = activeInfoPanel === "developer" ? copy.developerParagraphs : copy.privacyParagraphs;
+  const ensureScannerBox = useCallback(async (scannerName: string) => {
+    setScannerError(null);
+    try {
+      const latest = await apiRequest<ScannerBoxResponse>(`/api/v1/scanner/boxes/${encodeURIComponent(scannerName)}`, {
+        method: "PUT"
+      });
+      setScannerBox(latest);
+      return latest;
+    } catch (scannerBoxError) {
+      const message = (scannerBoxError as Error).message;
+      setScannerError(message);
+      throw scannerBoxError;
+    }
+  }, []);
+
+  const handleCopyScannerLink = useCallback(async () => {
+    if (!scannerPhoneUrl) {
+      return;
+    }
+
+    try {
+      const copied = await copyText(scannerPhoneUrl);
+      if (!copied) {
+        setScannerError(copy.clipboardPermissionError);
+        return;
+      }
+      setIsScannerUrlsCopied(false);
+      setIsScannerLinkCopied(true);
+      if (scannerCopyTimerRef.current) {
+        window.clearTimeout(scannerCopyTimerRef.current);
+      }
+      scannerCopyTimerRef.current = window.setTimeout(() => {
+        setIsScannerLinkCopied(false);
+      }, 1800);
+    } catch {
+      setScannerError(copy.clipboardPermissionError);
+    }
+  }, [copy.clipboardPermissionError, scannerPhoneUrl]);
+
+  const handleOpenScannerLink = useCallback(() => {
+    if (!scannerPhoneUrl) {
+      return;
+    }
+    window.open(scannerPhoneUrl, "_blank", "noopener,noreferrer");
+  }, [scannerPhoneUrl]);
+
+  const handleCopyScannerUrls = useCallback(async () => {
+    if (!scannerBox?.combined_value) {
+      return;
+    }
+
+    try {
+      const copied = await copyText(scannerBox.combined_value);
+      if (!copied) {
+        setScannerError(copy.clipboardPermissionError);
+        return;
+      }
+      setIsScannerLinkCopied(false);
+      setIsScannerUrlsCopied(true);
+      if (scannerCopyTimerRef.current) {
+        window.clearTimeout(scannerCopyTimerRef.current);
+      }
+      scannerCopyTimerRef.current = window.setTimeout(() => {
+        setIsScannerUrlsCopied(false);
+      }, 1800);
+    } catch {
+      setScannerError(copy.clipboardPermissionError);
+    }
+  }, [copy.clipboardPermissionError, scannerBox?.combined_value]);
+
+  const handleClearScannerUrls = useCallback(async () => {
+    if (!activeScannerName) {
+      return;
+    }
+
+    try {
+      const cleared = await apiRequest<ScannerBoxResponse>(
+        `/api/v1/scanner/boxes/${encodeURIComponent(activeScannerName)}`,
+        {
+          method: "DELETE"
+        }
+      );
+      setScannerBox(cleared);
+      setIsScannerUrlsCopied(false);
+      setScannerError(null);
+    } catch (clearError) {
+      setScannerError((clearError as Error).message);
+    }
+  }, [activeScannerName]);
+
+  const infoTitle =
+    activeInfoPanel === "developer"
+      ? copy.developerTitle
+      : activeInfoPanel === "scanner"
+        ? copy.scannerTitle
+        : copy.privacyTitle;
+  const infoParagraphs =
+    activeInfoPanel === "developer"
+      ? copy.developerParagraphs
+      : activeInfoPanel === "scanner"
+        ? [copy.scannerIntro]
+        : copy.privacyParagraphs;
 
   useEffect(() => {
     const savedLang = readCookie(LANG_COOKIE);
     if (savedLang === "en" || savedLang === "bn") {
       setLang(savedLang);
+    }
+    setKind("video");
+    if (typeof window !== "undefined") {
+      const savedScannerName = window.localStorage.getItem(SCANNER_NAME_KEY) ?? "";
+      if (savedScannerName) {
+        setScannerNameInput(savedScannerName);
+        setActiveScannerName(savedScannerName);
+      }
     }
   }, []);
 
@@ -636,6 +1184,9 @@ export default function Home() {
       }
       if (langDoneTimerRef.current) {
         window.clearTimeout(langDoneTimerRef.current);
+      }
+      if (scannerCopyTimerRef.current) {
+        window.clearTimeout(scannerCopyTimerRef.current);
       }
     };
   }, []);
@@ -656,6 +1207,71 @@ export default function Home() {
       document.removeEventListener("touchstart", onPointerDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (bulkCurrentIndex === null || !isBulkExpanded) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      const activeCard = bulkJobRefs.current[bulkCurrentIndex];
+      activeCard?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+        inline: "nearest",
+      });
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [bulkCurrentIndex, isBulkExpanded, bulkJobs.length]);
+
+  useEffect(() => {
+    if (activeInfoPanel !== "scanner") {
+      return;
+    }
+
+    if (!activeScannerName) {
+      return;
+    }
+
+    void ensureScannerBox(activeScannerName);
+
+    const streamUrl = `${getApiBase()}/api/v1/scanner/stream/${encodeURIComponent(activeScannerName)}`;
+    const source = new EventSource(streamUrl);
+    source.onmessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data) as ScannerBoxResponse;
+        setScannerBox(payload);
+        setScannerError(null);
+      } catch {
+        setScannerError("Could not read scanner stream data.");
+      }
+    };
+    source.onerror = () => {
+      setScannerError("Scanner stream disconnected. Trying to reconnect...");
+    };
+
+    return () => {
+      source.close();
+    };
+  }, [activeInfoPanel, activeScannerName, ensureScannerBox]);
+
+  function handleScannerNameSubmit() {
+    const normalized = normalizeScannerName(scannerNameInput);
+    if (!normalized) {
+      setScannerError("Enter a valid scanner name first.");
+      return;
+    }
+    setScannerError(null);
+    setScannerNameInput(normalized);
+    setActiveScannerName(normalized);
+    setScannerBox(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(SCANNER_NAME_KEY, normalized);
+    }
+  }
 
   useEffect(() => {
     if (!job?.id) {
@@ -691,10 +1307,13 @@ export default function Home() {
 
     let cancelled = false;
     const timer = window.setTimeout(async () => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 18000);
       setIsPreviewLoading(true);
       try {
         const response = await apiRequest<ProbeResponse>("/api/v1/probe", {
           method: "POST",
+          signal: controller.signal,
           body: JSON.stringify({ url: targetUrl, platform })
         });
         if (!cancelled) {
@@ -708,6 +1327,7 @@ export default function Home() {
         if (!cancelled) {
           setIsPreviewLoading(false);
         }
+        window.clearTimeout(timeout);
       }
     }, 450);
 
@@ -870,10 +1490,12 @@ export default function Home() {
 
     const initialItems: BulkJobItem[] = queueLinks.map((link) => ({
       url: link,
+      title: null,
+      titleStatus: "loading",
       status: "pending",
       progress: 0,
       message: copy.bulkStatusPending,
-      platform: "auto",
+      platform: detectPlatformFromUrl(link) ?? "auto",
       fileName: null,
       downloadUrl: null
     }));
@@ -882,6 +1504,40 @@ export default function Home() {
     setBulkJobs(initialItems);
     setBulkError(null);
     setIsBulkRunning(true);
+
+    queueLinks.forEach((link, index) => {
+      void (async () => {
+        try {
+          const probe = await apiRequest<ProbeResponse>("/api/v1/probe", {
+            method: "POST",
+            body: JSON.stringify({ url: link, platform })
+          });
+          setBulkJobs((prev) =>
+            prev.map((item, itemIndex) =>
+              itemIndex === index
+                ? {
+                    ...item,
+                    title: probe.title?.trim() || null,
+                    titleStatus: probe.title?.trim() ? "ready" : "missing",
+                    platform: probe.platform_detected !== "auto" ? probe.platform_detected : item.platform
+                  }
+                : item
+            )
+          );
+        } catch {
+          setBulkJobs((prev) =>
+            prev.map((item, itemIndex) =>
+              itemIndex === index
+                ? {
+                    ...item,
+                    titleStatus: "missing"
+                  }
+                : item
+            )
+          );
+        }
+      })();
+    });
 
     for (let index = 0; index < queueLinks.length; index += 1) {
       const link = queueLinks[index];
@@ -936,6 +1592,8 @@ export default function Home() {
                     progress: 100,
                     message: latest.message ?? copy.bulkStatusCompleted,
                     platform: latest.platform,
+                    title: item.title ?? titleFromFileName(latest.file_name),
+                    titleStatus: item.title ? item.titleStatus : titleFromFileName(latest.file_name) ? "ready" : "missing",
                     fileName: latest.file_name ?? null,
                     downloadUrl: resolvedUrl
                   }
@@ -1055,6 +1713,9 @@ export default function Home() {
                   <button className="menu-item" onClick={() => openInfoPanel("privacy")} type="button">
                     {copy.privacyPolicy}
                   </button>
+                  <button className="menu-item" onClick={() => openInfoPanel("scanner")} type="button">
+                    {copy.onlineScanner}
+                  </button>
                   <button className="menu-item" onClick={() => openInfoPanel("developer")} type="button">
                     {copy.developerInfo}
                   </button>
@@ -1072,11 +1733,187 @@ export default function Home() {
                 {copy.close}
               </button>
             </div>
-            <div className="info-body">
-              {infoParagraphs.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </div>
+            {activeInfoPanel === "developer" ? (
+              <div className="info-body api-docs">
+                <div className="api-doc-intro">
+                  {infoParagraphs.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+
+                <section className="api-doc-block">
+                  <h3>{lang === "bn" ? "Base URL" : "Base URL"}</h3>
+                  <p>{lang === "bn" ? "Local backend run করলে এই base URL use করুন।" : "Use this base URL when your local backend is running."}</p>
+                  <pre className="api-code-block">
+                    <code>{developerApiBase}</code>
+                  </pre>
+                </section>
+
+                <section className="api-doc-block">
+                  <h3>{lang === "bn" ? "Recommended Flow" : "Recommended Flow"}</h3>
+                  <ol className="api-flow-list">
+                    {developerFlow.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                </section>
+
+                <div className="api-doc-grid">
+                  {developerApiDocs.map((item) => (
+                    <article className="api-doc-card" key={`${item.method}-${item.path}`}>
+                      <div className="api-doc-topline">
+                        <span className={`api-method api-method-${item.method.toLowerCase()}`}>{item.method}</span>
+                        <code className="api-path">{item.path}</code>
+                      </div>
+                      <p className="api-summary">{item.summary}</p>
+
+                      {item.requestBody && (
+                        <div className="api-doc-section">
+                          <h4>{lang === "bn" ? "Request Body" : "Request Body"}</h4>
+                          <pre className="api-code-block">
+                            <code>{item.requestBody}</code>
+                          </pre>
+                        </div>
+                      )}
+
+                      <div className="api-doc-section">
+                        <h4>{lang === "bn" ? "Success Response" : "Success Response"}</h4>
+                        <pre className="api-code-block">
+                          <code>{item.successBody}</code>
+                        </pre>
+                      </div>
+
+                      <div className="api-doc-section">
+                        <h4>{lang === "bn" ? "Fetch Example" : "Fetch Example"}</h4>
+                        <pre className="api-code-block">
+                          <code>{item.fetchExample}</code>
+                        </pre>
+                      </div>
+
+                      <div className="api-doc-section">
+                        <h4>{lang === "bn" ? "cURL Example" : "cURL Example"}</h4>
+                        <pre className="api-code-block">
+                          <code>{item.curlExample}</code>
+                        </pre>
+                      </div>
+
+                      {!!item.notes?.length && (
+                        <div className="api-doc-section">
+                          <h4>{lang === "bn" ? "Notes" : "Notes"}</h4>
+                          <ul className="api-note-list">
+                            {item.notes.map((note) => (
+                              <li key={note}>{note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              </div>
+            ) : activeInfoPanel === "scanner" ? (
+              <div className="info-body scanner-panel">
+                <p>{copy.scannerIntro}</p>
+
+                <div className="scanner-card">
+                  <div className="field-block">
+                    <label className="field-label" htmlFor="scanner-name">
+                      {copy.scannerNameLabel}
+                    </label>
+                    <div className="scanner-link-row">
+                      <input
+                        className="text-input mono"
+                        id="scanner-name"
+                        onChange={(event) => setScannerNameInput(normalizeScannerName(event.target.value))}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            handleScannerNameSubmit();
+                          }
+                        }}
+                        placeholder={copy.scannerNamePlaceholder}
+                        value={scannerNameInput}
+                      />
+                      <button className="paste-btn scanner-link-btn" onClick={handleScannerNameSubmit} type="button">
+                        {copy.scannerUseName}
+                      </button>
+                    </div>
+                    <p className="scanner-helper">{copy.scannerNameHint}</p>
+                  </div>
+
+                  <div className="field-block">
+                    <label className="field-label" htmlFor="scanner-phone-link">
+                      {copy.scannerPhoneLink}
+                    </label>
+                    <div className="scanner-link-row">
+                      <input className="text-input mono" id="scanner-phone-link" readOnly value={scannerPhoneUrl} />
+                      <button
+                        className="paste-btn scanner-link-btn"
+                        disabled={!scannerPhoneUrl}
+                        onClick={handleOpenScannerLink}
+                        type="button"
+                      >
+                        {copy.scannerOpenPhone}
+                      </button>
+                      <button
+                        className="paste-btn scanner-link-btn"
+                        disabled={!scannerPhoneUrl}
+                        onClick={handleCopyScannerLink}
+                        type="button"
+                      >
+                        {copy.scannerCopyLink}
+                      </button>
+                    </div>
+                    <p className="scanner-helper">
+                      {isScannerLinkCopied ? copy.scannerLinkCopied : copy.scannerLinkHint}
+                    </p>
+                    {!scannerLinkReachable && <p className="error-banner scanner-inline-error">{copy.scannerLocalhostWarning}</p>}
+                  </div>
+
+                  <article className="scanner-result-card">
+                    <h3>{copy.scannerLatest}</h3>
+                    {scannerBox?.combined_value ? (
+                      <>
+                        <textarea
+                          className="scanner-url-box mono"
+                          readOnly
+                          rows={4}
+                          value={scannerBox.combined_value}
+                        />
+                        <div className="scanner-url-actions">
+                          <button
+                            className="paste-btn scanner-copy-urls-btn"
+                            disabled={!scannerBox?.combined_value}
+                            onClick={handleCopyScannerUrls}
+                            type="button"
+                          >
+                            {isScannerUrlsCopied ? copy.scannerUrlsCopied : copy.scannerCopyUrls}
+                          </button>
+                          <button
+                            className="paste-btn scanner-copy-urls-btn"
+                            disabled={!scannerBox?.combined_value}
+                            onClick={handleClearScannerUrls}
+                            type="button"
+                          >
+                            {copy.scannerClearUrls}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="scanner-helper">{copy.scannerEmpty}</p>
+                    )}
+                  </article>
+                </div>
+
+                {scannerError && <p className="error-banner">{scannerError}</p>}
+              </div>
+            ) : (
+              <div className="info-body">
+                {infoParagraphs.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -1159,6 +1996,7 @@ export default function Home() {
                   <option value="facebook">{platformLabel("facebook", lang)}</option>
                   <option value="instagram">{platformLabel("instagram", lang)}</option>
                   <option value="tiktok">{platformLabel("tiktok", lang)}</option>
+                  <option value="pinterest">{platformLabel("pinterest", lang)}</option>
                 </select>
               </div>
 
@@ -1172,8 +2010,8 @@ export default function Home() {
                   onChange={(event) => setKind(event.target.value as "mp3" | "video")}
                   value={kind}
                 >
-                  <option value="mp3">{copy.mp3}</option>
                   <option value="video">{copy.videoMp4}</option>
+                  <option value="mp3">{copy.mp3}</option>
                 </select>
               </div>
 
@@ -1251,7 +2089,7 @@ export default function Home() {
             </section>
           )}
 
-          <section className="bulk-card">
+          <section className={`bulk-card ${isBulkRunning ? "is-bulk-live" : ""}`}>
             <div className="bulk-head-row">
               <div className="bulk-head">
                 <h2>{copy.bulkTitle}</h2>
@@ -1343,7 +2181,16 @@ export default function Home() {
                       <article
                         className={`bulk-job-item ${item.status} ${bulkCurrentIndex === index ? "active" : ""}`}
                         key={`${item.url}-${index}`}
+                        ref={(node) => {
+                          bulkJobRefs.current[index] = node;
+                        }}
                       >
+                        <p className="bulk-job-title">
+                          <strong>{copy.queueTitle}:</strong>{" "}
+                          {item.titleStatus === "loading"
+                            ? copy.queueTitleLoading
+                            : item.title ?? copy.queueTitleUnknown}
+                        </p>
                         <p>
                           <strong>{copy.queueStatus}:</strong> {getBulkStatusLabel(item.status)}
                         </p>

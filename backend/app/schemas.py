@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
@@ -54,3 +55,29 @@ class JobResponse(BaseModel):
     download_url: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class ScannerSubmitRequest(BaseModel):
+    value: str = Field(..., min_length=1, max_length=2048)
+
+    @model_validator(mode="after")
+    def validate_url(self) -> "ScannerSubmitRequest":
+        parsed = urlparse(self.value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("Scanner accepts only http(s) URLs.")
+        self.value = self.value.strip()
+        return self
+
+
+class ScannerScanResponse(BaseModel):
+    id: str
+    value: str
+    created_at: datetime
+
+
+class ScannerBoxResponse(BaseModel):
+    name: str
+    combined_value: str = ""
+    created_at: datetime
+    updated_at: datetime
+    scans: list[ScannerScanResponse] = Field(default_factory=list)

@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: "%s | fetchVid"
   },
   description:
-    "fetchVid helps you download MP4 videos and MP3 audio from YouTube, Facebook, Instagram, and TikTok with fast processing, thumbnail preview, and quality selection.",
+    "fetchVid helps you download MP4 videos and MP3 audio from YouTube, Facebook, Instagram, TikTok, and Pinterest with fast processing, thumbnail preview, and quality selection.",
   applicationName: "fetchVid",
   referrer: "origin-when-cross-origin",
   keywords: [
@@ -35,6 +35,7 @@ export const metadata: Metadata = {
     "facebook video downloader",
     "instagram reel downloader",
     "tiktok video downloader",
+    "pinterest video downloader",
     "mp3 downloader",
     "mp4 downloader",
     "download social media videos",
@@ -83,7 +84,7 @@ export const metadata: Metadata = {
     siteName: "fetchVid",
     title: "fetchVid - Multi-Platform Video Downloader",
     description:
-      "Download videos and audio from YouTube, Facebook, Instagram, and TikTok in multiple quality options.",
+      "Download videos and audio from YouTube, Facebook, Instagram, TikTok, and Pinterest in multiple quality options.",
     locale: "en_US",
     images: [
       {
@@ -98,7 +99,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "fetchVid - Multi-Platform Video Downloader",
     description:
-      "Fast downloader for YouTube, Facebook, Instagram, and TikTok with MP3/MP4 options.",
+      "Fast downloader for YouTube, Facebook, Instagram, TikTok, and Pinterest with MP3/MP4 options.",
     images: ["/brand/og-image.png"]
   }
 };
@@ -116,7 +117,7 @@ const structuredData = {
   applicationCategory: "MultimediaApplication",
   operatingSystem: "Web",
   description:
-    "fetchVid is a multi-platform media downloader for YouTube, Facebook, Instagram, and TikTok.",
+    "fetchVid is a multi-platform media downloader for YouTube, Facebook, Instagram, TikTok, and Pinterest.",
   offers: {
     "@type": "Offer",
     price: "0",
