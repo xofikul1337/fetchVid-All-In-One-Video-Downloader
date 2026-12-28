@@ -1,4 +1,4 @@
-# Production-Ready YouTube + Facebook + Instagram + TikTok Media Downloader (Next.js + FastAPI)
+# Production-Ready YouTube + Facebook + Instagram + TikTok + Pinterest Media Downloader (Next.js + FastAPI)
 
 This repository contains a deployable monorepo:
 
@@ -6,7 +6,7 @@ This repository contains a deployable monorepo:
 - `backend/`: FastAPI + `yt-dlp` + `ffmpeg` API (deploy on Render)
 
 You can:
-- Probe a YouTube, Facebook, Instagram, or TikTok URL
+- Probe a YouTube, Facebook, Instagram, TikTok, or Pinterest URL (including `pin.it` short links)
 - Choose output type: `mp3` or `mp4`
 - Select bitrate/quality
 - Create async jobs
@@ -28,7 +28,7 @@ Use this only for content you own or have permission to download. Respect platfo
   - `BACKEND_API_BASE_URL`
   - `BACKEND_API_KEY`
 - Backend:
-  - Validates supported YouTube/Facebook/Instagram/TikTok URLs
+  - Validates supported YouTube/Facebook/Instagram/TikTok/Pinterest URLs
   - Uses `yt-dlp` to extract/download
   - Uses `ffmpeg` for MP3 extraction/merge
   - Stores jobs in memory
